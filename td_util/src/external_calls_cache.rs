@@ -56,6 +56,8 @@ pub enum CacheType {
     JustKnobs,
     /// Coverage-pruner target-source batches keyed by ordered target fingerprint.
     Glean,
+    /// One model selection history lookup for a bundle and ordered candidate keys.
+    ModelSelectionHistory,
 }
 
 /// Load a recorded cache and switch to replay mode: no external calls are made
