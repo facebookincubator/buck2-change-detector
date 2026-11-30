@@ -89,6 +89,38 @@ enum Args {
 pub async fn main(fb: FacebookInit) -> ExitCode {
     init_logger_start_time();
 
+    #[cfg(fbcode_build)]
+    let raw_preflight =
+        std::env::args_os().any(|arg| ranker::is_model_selection_preflight_arg(&arg));
+    let args = match get_args() {
+        Ok(args) => args,
+        Err(err) => {
+            #[cfg(fbcode_build)]
+            if raw_preflight {
+                ranker::emit_model_selection_preflight_error(err);
+                return ExitCode::SUCCESS;
+            }
+            eprintln!("{:?}", err.context("Error parsing arguments"));
+            return ExitCode::FAILURE;
+        }
+    };
+
+    #[cfg(fbcode_build)]
+    if raw_preflight
+        || args
+            .iter()
+            .any(|arg| ranker::is_model_selection_preflight_arg(arg))
+    {
+        match Args::try_parse_from(args) {
+            Ok(Args::Ranker(args)) if args.is_model_selection_preflight() => {
+                args.emit_model_selection_preflight();
+            }
+            Ok(_) => ranker::emit_model_selection_preflight_error("expected ranker preflight"),
+            Err(error) => ranker::emit_model_selection_preflight_error(error),
+        }
+        return ExitCode::SUCCESS;
+    }
+
     let mut command = Args::command();
     if std::env::var_os("SUPERTD_IGNORE_EXTRA_ARGUMENTS") == Some("1".into()) {
         // We don't want to turn on ignore_errors unconditionally for a few reasons:
@@ -97,14 +129,6 @@ pub async fn main(fb: FacebookInit) -> ExitCode {
         // But we might want to have it briefly on for a rollout.
         command = command.ignore_errors(true);
     }
-    let args = match get_args() {
-        Ok(args) => args,
-        Err(err) => {
-            eprintln!("{:?}", err.context("Error parsing arguments"));
-            return ExitCode::FAILURE;
-        }
-    };
-
     let args = match Args::from_arg_matches(&command.get_matches_from(args)) {
         Err(err) => {
             eprintln!("{}", err.format(&mut Args::command()));
