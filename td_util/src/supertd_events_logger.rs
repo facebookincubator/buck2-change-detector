@@ -19,6 +19,45 @@ pub fn build_revision() -> &'static str {
     build_info::BuildInfo::get_revision()
 }
 
+/// Whether this process runs as a test. The test runner (TPX) sets
+/// `TPX_IS_TEST_EXECUTION` for each test and for every process that the test
+/// starts.
+fn is_test_run() -> bool {
+    is_test_run_value(std::env::var_os("TPX_IS_TEST_EXECUTION").as_deref())
+}
+
+fn is_test_run_value(value: Option<&std::ffi::OsStr>) -> bool {
+    value.is_some_and(|value| !value.is_empty())
+}
+
+/// The sink that the non-Linux logger chooses, before it opens a file or starts
+/// `scribe_cat`.
+#[cfg(any(test, not(target_os = "linux")))]
+#[derive(Debug, PartialEq)]
+enum SinkTarget {
+    File(std::ffi::OsString),
+    ScribeCat,
+}
+
+/// An explicit log file wins, also in a test run. Otherwise a test run gets no
+/// sink, and every other run sends its samples through `scribe_cat`.
+#[cfg(any(test, not(target_os = "linux")))]
+fn sink_target(log_file: Option<std::ffi::OsString>, test_run: bool) -> Option<SinkTarget> {
+    match log_file {
+        Some(path) => Some(SinkTarget::File(path)),
+        None if test_run => None,
+        None => Some(SinkTarget::ScribeCat),
+    }
+}
+
+/// The sink target from `SUPERTD_SCUBA_LOGFILE` and the test-run state of this
+/// process. The non-Linux `init` can still set up no sink: with
+/// `NOSUPERTDLOG=1`, or when the log file does not open.
+#[cfg(any(test, not(target_os = "linux")))]
+fn configured_sink_target() -> Option<SinkTarget> {
+    sink_target(std::env::var_os("SUPERTD_SCUBA_LOGFILE"), is_test_run())
+}
+
 #[cfg(not(target_os = "linux"))]
 mod non_linux {
     use std::env;
@@ -49,7 +88,7 @@ mod non_linux {
 
     /// Logger sink: either a `scribe_cat` subprocess, or a file when
     /// `SUPERTD_SCUBA_LOGFILE` is set, or `None` if logging is disabled
-    /// (binary not found on PATH, or `NOSUPERTDLOG=1`).
+    /// (binary not found on PATH, `NOSUPERTDLOG=1`, or a test run).
     enum Sink {
         ScribeCat {
             // Held to keep the child alive for the lifetime of the static
@@ -77,27 +116,32 @@ mod non_linux {
     /// Honors:
     /// - `SUPERTD_SCUBA_LOGFILE`: write JSONL to that file instead (test escape hatch).
     /// - `NOSUPERTDLOG=1`: do not initialize anything (mirrors `NOLINTTOOLLOG`).
+    ///
+    /// A test run without `SUPERTD_SCUBA_LOGFILE` starts no `scribe_cat`, so its
+    /// samples are not logged.
     pub fn init(_fb: fbinit::FacebookInit) {
         if env::var_os("NOSUPERTDLOG").is_some_and(|v| v == "1") {
             return;
         }
 
-        let sink = if let Some(path) = env::var_os("SUPERTD_SCUBA_LOGFILE") {
-            match OpenOptions::new().create(true).append(true).open(&path) {
-                Ok(f) => Some(Sink::File {
-                    writer: Mutex::new(StdBufWriter::new(f)),
-                }),
-                Err(e) => {
-                    tracing::warn!(
-                        path = ?path,
-                        error = ?e,
-                        "supertd_events: failed to open SUPERTD_SCUBA_LOGFILE"
-                    );
-                    None
+        let sink = match super::configured_sink_target() {
+            Some(super::SinkTarget::File(path)) => {
+                match OpenOptions::new().create(true).append(true).open(&path) {
+                    Ok(f) => Some(Sink::File {
+                        writer: Mutex::new(StdBufWriter::new(f)),
+                    }),
+                    Err(e) => {
+                        tracing::warn!(
+                            path = ?path,
+                            error = ?e,
+                            "supertd_events: failed to open SUPERTD_SCUBA_LOGFILE"
+                        );
+                        None
+                    }
                 }
             }
-        } else {
-            spawn_scribe_cat()
+            Some(super::SinkTarget::ScribeCat) => spawn_scribe_cat(),
+            None => None,
         };
 
         if let Some(sink) = sink {
@@ -386,10 +430,37 @@ mod linux {
 
     /// Initialize the Scuba client for the `supertd_events` dataset.
     ///
-    /// Returns a guard that flushes the Scuba client when dropped.
-    ///
     /// Expects `tracing` to be initialized.
+    ///
+    /// A test run sets up nothing, so its samples are not logged.
     pub fn init(fb: fbinit::FacebookInit) {
+        if super::is_test_run() {
+            return;
+        }
+        init_client(fb);
+    }
+
+    /// Initialize the Scuba client with a test transport, also in a test run, so
+    /// that a test can capture samples instead of logging them. Linux only.
+    ///
+    /// `raw_transport` is the address of a mock transport, as
+    /// `SupertdEventsLogger::override_scuba_transport_for_testing` takes it. The
+    /// logger keeps the address for every later sample of the process, so the
+    /// transport must stay alive while the process logs samples.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `raw_transport` is 0, which installs no transport.
+    pub fn init_with_transport_for_testing(fb: fbinit::FacebookInit, raw_transport: usize) {
+        assert_ne!(
+            raw_transport, 0,
+            "init_with_transport_for_testing needs a transport"
+        );
+        SupertdEventsLogger::override_scuba_transport_for_testing(raw_transport);
+        init_client(fb);
+    }
+
+    fn init_client(fb: fbinit::FacebookInit) {
         if FB_INIT.set(fb).is_err() {
             tracing::error!("supertd_events client initialized twice");
         }
@@ -613,5 +684,69 @@ mod linux {
         apply_verifiable("SKYCASTLE_WORKFLOW_RUN_ID", &variables_path, |value| {
             log_entry.set_skycastle_workflow_run_id(value);
         });
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// The test runner starts this test, so `init` must not set up logging.
+        #[fbinit::test]
+        fn test_init_skips_logging_in_test_run(fb: fbinit::FacebookInit) {
+            assert!(
+                super::super::is_test_run(),
+                "run this test with the test runner, which sets TPX_IS_TEST_EXECUTION"
+            );
+
+            init(fb);
+
+            assert!(FB_INIT.get().is_none());
+        }
+
+        #[fbinit::test]
+        #[should_panic(expected = "needs a transport")]
+        fn test_init_with_transport_for_testing_rejects_zero(fb: fbinit::FacebookInit) {
+            init_with_transport_for_testing(fb, 0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+
+    use rstest::rstest;
+
+    use super::*;
+
+    #[rstest]
+    #[case::unset(None, false)]
+    #[case::empty(Some(""), false)]
+    #[case::one(Some("1"), true)]
+    #[case::text(Some("true"), true)]
+    fn test_is_test_run_value(#[case] value: Option<&str>, #[case] expected: bool) {
+        assert_eq!(is_test_run_value(value.map(OsStr::new)), expected);
+    }
+
+    #[rstest]
+    #[case::run(None, false, Some(SinkTarget::ScribeCat))]
+    #[case::test_run(None, true, None)]
+    #[case::file(Some("events.jsonl"), false, Some(SinkTarget::File("events.jsonl".into())))]
+    #[case::file_in_test_run(Some("events.jsonl"), true, Some(SinkTarget::File("events.jsonl".into())))]
+    fn test_sink_target(
+        #[case] log_file: Option<&str>,
+        #[case] test_run: bool,
+        #[case] expected: Option<SinkTarget>,
+    ) {
+        assert_eq!(sink_target(log_file.map(Into::into), test_run), expected);
+    }
+
+    /// The test runner starts this test without a log file, so a non-Linux
+    /// process here gets no sink.
+    #[test]
+    fn test_configured_sink_target_in_test_run() {
+        assert!(std::env::var_os("SUPERTD_SCUBA_LOGFILE").is_none());
+
+        assert_eq!(configured_sink_target(), None);
     }
 }

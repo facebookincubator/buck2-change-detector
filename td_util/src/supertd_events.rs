@@ -174,14 +174,6 @@ pub enum Step {
 /// Returns a guard that flushes the Scuba client when dropped.
 ///
 /// Expects `tracing` to be initialized.
-///
-/// If the environment variable `SUPERTD_SCUBA_LOGFILE` is set, then log to that
-/// filename instead of Scuba (useful for testing).
-///
-/// # Panics
-///
-/// Panics if `SUPERTD_SCUBA_LOGFILE` is set and the log file cannot be opened
-/// for writing.
 pub fn init(fb: fbinit::FacebookInit) -> ScubaClientGuard {
     // @oss-disable: crate::supertd_events_logger::init(fb);
 
