@@ -43,14 +43,8 @@ impl CellData {
         }
     }
 
-    fn set_build_files(&mut self, value: &str, infer_v2: bool) {
-        self.build_files.clear();
-        for x in value.split(',').map(str::trim) {
-            if infer_v2 {
-                self.build_files.push(format!("{x}.v2"));
-            }
-            self.build_files.push(x.to_owned());
-        }
+    fn set_build_files(&mut self, value: &str) {
+        self.build_files = value.split(',').map(|x| x.trim().to_owned()).collect();
     }
 
     fn set_ignore(&mut self, value: &str) {
@@ -195,8 +189,7 @@ impl CellInfo {
 
             for (_cell, (key, value)) in items {
                 match *key {
-                    "buildfile.name" => cell_data.set_build_files(value, true),
-                    "buildfile.name_v2" => cell_data.set_build_files(value, false),
+                    "buildfile.name" | "buildfile.name_v2" => cell_data.set_build_files(value),
                     "project.ignore" => cell_data.set_ignore(value),
                     _ => {
                         // Extra config isn't a problem, just ignore it
@@ -326,7 +319,7 @@ mod tests {
         );
         assert_eq!(
             cells.build_files(&CellName::new("cell2")).unwrap(),
-            &["A1.v2", "A1", "A2.v2", "A2"]
+            &["A1", "A2"]
         );
         assert_eq!(
             cells.build_files(&CellName::new("cell3")).unwrap(),
@@ -335,7 +328,8 @@ mod tests {
         assert!(cells.build_files(&CellName::new("cell4")).is_err());
         assert!(cells.is_target_file_path("cell1//pkg/TARGETS").unwrap());
         assert!(!cells.is_target_file_path("cell1//pkg/BUCK").unwrap());
-        assert!(cells.is_target_file_path("cell2//A1.v2").unwrap());
+        assert!(cells.is_target_file_path("cell2//pkg/A2").unwrap());
+        assert!(!cells.is_target_file_path("cell2//pkg/A1.v2").unwrap());
         assert!(cells.is_target_file_path("cell3//pkg/BUCK").unwrap());
         assert!(!cells.is_target_file_path("cell3//pkg/BUCK.txt").unwrap());
         assert!(cells.is_target_file_path("cell4//pkg/BUCK").is_err());

@@ -496,10 +496,16 @@ impl CellPath {
     ///     true
     /// );
     /// assert_eq!(
-    ///     CellPath::new("prelude//apple/TARGETS.v2")
+    ///     CellPath::new("prelude//apple/TARGETS")
     ///         .is_target_file(&cells)
     ///         .unwrap(),
     ///     true
+    /// );
+    /// assert_eq!(
+    ///     CellPath::new("prelude//apple/TARGETS.v2")
+    ///         .is_target_file(&cells)
+    ///         .unwrap(),
+    ///     false
     /// );
     /// ```
     pub fn is_target_file(&self, cells: &CellInfo) -> anyhow::Result<bool> {
