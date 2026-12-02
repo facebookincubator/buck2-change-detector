@@ -43,6 +43,7 @@ pub fn init_tracing_with_level(default_level: LevelFilter) {
                 "ranker=debug",
                 "rerun=debug",
                 "scheduler=debug",
+                "selection=debug",
                 "targets=debug",
                 "verifiable=debug",
                 "verifiable_matcher=debug",
