@@ -41,11 +41,11 @@ enum Args {
     #[cfg(all(fbcode_build, target_os = "linux"))]
     GraphFetch(target_graph::fetch::Args),
     #[cfg(fbcode_build)]
-    MetadataFetcher(metadata_fetcher::Args),
+    MetadataFetcher(selection::metadata_fetcher::Args),
     #[cfg(fbcode_build)]
     VerifiableMatcher(verifiable_matcher::Args),
     #[cfg(fbcode_build)]
-    Ranker(ranker::Args),
+    Ranker(selection::Args),
     #[cfg(fbcode_build)]
     Rerun(rerun::Args),
     #[cfg(fbcode_build)]
@@ -91,13 +91,13 @@ pub async fn main(fb: FacebookInit) -> ExitCode {
 
     #[cfg(fbcode_build)]
     let raw_preflight =
-        std::env::args_os().any(|arg| ranker::is_model_selection_preflight_arg(&arg));
+        std::env::args_os().any(|arg| selection::is_model_selection_preflight_arg(&arg));
     let args = match get_args() {
         Ok(args) => args,
         Err(err) => {
             #[cfg(fbcode_build)]
             if raw_preflight {
-                ranker::emit_model_selection_preflight_error(err);
+                selection::emit_model_selection_preflight_error(err);
                 return ExitCode::SUCCESS;
             }
             eprintln!("{:?}", err.context("Error parsing arguments"));
@@ -109,14 +109,14 @@ pub async fn main(fb: FacebookInit) -> ExitCode {
     if raw_preflight
         || args
             .iter()
-            .any(|arg| ranker::is_model_selection_preflight_arg(arg))
+            .any(|arg| selection::is_model_selection_preflight_arg(arg))
     {
         match Args::try_parse_from(args) {
             Ok(Args::Ranker(args)) if args.is_model_selection_preflight() => {
                 args.emit_model_selection_preflight();
             }
-            Ok(_) => ranker::emit_model_selection_preflight_error("expected ranker preflight"),
-            Err(error) => ranker::emit_model_selection_preflight_error(error),
+            Ok(_) => selection::emit_model_selection_preflight_error("expected ranker preflight"),
+            Err(error) => selection::emit_model_selection_preflight_error(error),
         }
         return ExitCode::SUCCESS;
     }
@@ -180,11 +180,11 @@ pub async fn main(fb: FacebookInit) -> ExitCode {
         #[cfg(all(fbcode_build, target_os = "linux"))]
         Args::GraphFetch(args) => target_graph::run(fb, target_graph::Command::Fetch(args)).await,
         #[cfg(fbcode_build)]
-        Args::MetadataFetcher(args) => metadata_fetcher::main(fb, args).await,
+        Args::MetadataFetcher(args) => selection::metadata_fetcher::main(fb, args).await,
         #[cfg(fbcode_build)]
         Args::VerifiableMatcher(args) => verifiable_matcher::main(args).await,
         #[cfg(fbcode_build)]
-        Args::Ranker(args) => ranker::main(fb, args).await,
+        Args::Ranker(args) => selection::main(fb, args).await,
         #[cfg(fbcode_build)]
         Args::Rerun(args) => rerun::main(fb, args).await,
         #[cfg(fbcode_build)]
