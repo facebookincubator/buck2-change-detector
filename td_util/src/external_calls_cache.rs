@@ -10,7 +10,8 @@
 
 //! Record and replay external calls for deterministic offline TD runs.
 //!
-//! Replay never falls back to live calls: a missing key indicates divergence.
+//! A missing key indicates divergence in strict replay. Local replay can
+//! allow live model selection history reads while keeping other calls strict.
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -63,7 +64,14 @@ pub enum CacheType {
 /// Load a recorded cache and switch to replay mode: no external calls are made
 /// from this point, and a call with no recorded result panics.
 pub fn replay_external_calls(path: &Path) -> anyhow::Result<()> {
-    CACHE.load_cache_for_replay(path)
+    CACHE.load_cache_for_replay(path, Mode::Replay)
+}
+
+/// Replay every namespace strictly except model selection history. Missing
+/// history entries use the live reader and can be saved with `save_cache`.
+/// Callers must restrict this mode to local runs.
+pub fn replay_with_live_model_selection_history(path: &Path) -> anyhow::Result<()> {
+    CACHE.load_cache_for_replay(path, Mode::ReplayWithLiveModelSelectionHistory)
 }
 
 /// Enables result retention for subsequent `save_cache` calls.
@@ -142,6 +150,7 @@ enum Mode {
     Off = 0,
     Record = 1,
     Replay = 2,
+    ReplayWithLiveModelSelectionHistory = 3,
 }
 
 impl Mode {
@@ -150,6 +159,7 @@ impl Mode {
             0 => Mode::Off,
             1 => Mode::Record,
             2 => Mode::Replay,
+            3 => Mode::ReplayWithLiveModelSelectionHistory,
             other => unreachable!("mode is only ever stored from a Mode discriminant, got {other}"),
         }
     }
@@ -207,7 +217,9 @@ impl ExternalCallsCache {
         }
 
         assert!(
-            mode != Mode::Replay,
+            mode != Mode::Replay
+                && (mode != Mode::ReplayWithLiveModelSelectionHistory
+                    || cache_type == CacheType::ModelSelectionHistory),
             "replay cache miss: no recorded value for key {key} in {cache_type:?}. \
              The replayed run reached a call the recorded run never made, so it has \
              already diverged."
@@ -320,11 +332,13 @@ impl ExternalCallsCache {
         );
     }
 
-    fn load_cache_for_replay(&self, path: &Path) -> anyhow::Result<()> {
+    fn load_cache_for_replay(&self, path: &Path, replay_mode: Mode) -> anyhow::Result<()> {
         match self.mode() {
             Mode::Off => {}
             Mode::Record => bail!("cannot enter replay mode after recording has started"),
-            Mode::Replay => bail!("already in replay mode"),
+            Mode::Replay | Mode::ReplayWithLiveModelSelectionHistory => {
+                bail!("already in replay mode")
+            }
         }
 
         // Sniff rather than trust the extension, so a cache written before
@@ -344,7 +358,7 @@ impl ExternalCallsCache {
                     .with_context(|| format!("parsing external calls cache {path:?}"))?
             };
         *self.cache.lock().unwrap() = loaded;
-        self.mode.store(Mode::Replay as u8, Ordering::SeqCst);
+        self.mode.store(replay_mode as u8, Ordering::SeqCst);
 
         info!("Loaded external calls cache from {:?}", path);
         Ok(())
@@ -412,6 +426,53 @@ mod tests {
         );
     }
 
+    #[test]
+    fn test_local_history_replay_keeps_other_namespaces_strict() {
+        let file = NamedTempFile::new().unwrap();
+        serde_json::to_writer(
+            File::create(file.path()).unwrap(),
+            &BTreeMap::from([(CacheType::DrValue, BTreeMap::from([("typed", 100)]))]),
+        )
+        .unwrap();
+        let cache = local();
+        cache
+            .load_cache_for_replay(file.path(), Mode::ReplayWithLiveModelSelectionHistory)
+            .unwrap();
+        assert_eq!(
+            cache.call_cached_sync(CacheType::DrValue, || "typed".to_owned(), || 0),
+            100
+        );
+        assert!(
+            std::panic::catch_unwind(|| {
+                cache.call_cached_sync(CacheType::DrValue, || "missing".to_owned(), || 0);
+            })
+            .is_err()
+        );
+        assert_eq!(
+            futures::executor::block_on(cache.try_call_cached(
+                CacheType::ModelSelectionHistory,
+                "key",
+                || async { Ok(42) },
+            ))
+            .unwrap(),
+            42
+        );
+        cache.save_cache(file.path()).unwrap();
+        let strict_cache = local();
+        strict_cache
+            .load_cache_for_replay(file.path(), Mode::Replay)
+            .unwrap();
+        assert_eq!(
+            futures::executor::block_on(strict_cache.try_call_cached(
+                CacheType::ModelSelectionHistory,
+                "key",
+                || async { Ok(0) },
+            ))
+            .unwrap(),
+            42
+        );
+    }
+
     /// Callers build a key per read, so an inert run must not pay for one.
     #[test]
     fn test_an_inert_read_does_not_build_a_cache_key() {
@@ -466,7 +527,9 @@ mod tests {
             &BTreeMap::<CacheType, BTreeMap<String, Value>>::new(),
         )
         .unwrap();
-        let error = cache.load_cache_for_replay(file.path()).unwrap_err();
+        let error = cache
+            .load_cache_for_replay(file.path(), Mode::Replay)
+            .unwrap_err();
 
         assert_eq!(
             error.to_string(),
@@ -526,7 +589,9 @@ mod tests {
             &BTreeMap::from([(CacheType::Gk, BTreeMap::from([("known", "yes")]))]),
         )
         .unwrap();
-        cache.load_cache_for_replay(file.path()).unwrap();
+        cache
+            .load_cache_for_replay(file.path(), Mode::Replay)
+            .unwrap();
 
         assert_eq!(
             cache.call_cached_sync(CacheType::Gk, || "known".to_owned(), || "unused".to_owned()),
@@ -559,7 +624,9 @@ mod tests {
         );
 
         let replayer = local();
-        replayer.load_cache_for_replay(file.path()).unwrap();
+        replayer
+            .load_cache_for_replay(file.path(), Mode::Replay)
+            .unwrap();
 
         let dr: f64 = replayer.call_cached_sync(
             CacheType::DrValue,
@@ -609,7 +676,9 @@ mod tests {
         recorder.save_cache(file.path()).unwrap();
 
         let replayer = local();
-        replayer.load_cache_for_replay(file.path()).unwrap();
+        replayer
+            .load_cache_for_replay(file.path(), Mode::Replay)
+            .unwrap();
         let replayed = futures::executor::block_on(replayer.try_call_cached(
             CacheType::DrValue,
             "controller",
@@ -629,7 +698,9 @@ mod tests {
             &BTreeMap::from([(CacheType::Gk, BTreeMap::from([("k", "not a number")]))]),
         )
         .unwrap();
-        cache.load_cache_for_replay(file.path()).unwrap();
+        cache
+            .load_cache_for_replay(file.path(), Mode::Replay)
+            .unwrap();
 
         // Treating this as a miss would make a live call under replay.
         cache.call_cached_sync(CacheType::Gk, || "k".to_owned(), || 1.0_f64);
