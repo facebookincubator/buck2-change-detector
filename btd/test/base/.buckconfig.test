@@ -2,6 +2,9 @@
 root = .
 prelude = prelude
 
+[buildfile]
+name = BUCK.v2,BUCK
+
 [buck2]
 file_watcher = fs_hash_crawler
 
