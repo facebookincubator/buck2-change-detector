@@ -228,10 +228,13 @@ pub async fn main(fb: FacebookInit) -> ExitCode {
         Args::Summary(args) => citrace_v2::summary::run_summary(args),
     };
 
-    match ret {
+    let exit_code = match ret {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => err.report(),
-    }
+    };
+    #[cfg(all(fbcode_build, target_os = "linux"))]
+    citadel_ci::drain_exposures_on_exit(fb).await;
+    exit_code
 }
 
 #[cfg(fbcode_build)]
