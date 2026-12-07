@@ -56,6 +56,8 @@ enum Args {
     SchedulerRehydrate(scheduler::rehydrate::RehydrateArgs),
     Targets(targets::Args),
     #[cfg(all(fbcode_build, target_os = "linux"))]
+    Selection(verse_citadel_adaptor::selection_cli::Args),
+    #[cfg(all(fbcode_build, target_os = "linux"))]
     Verse(verse_citadel_adaptor::Args),
     #[cfg(all(fbcode_build, target_os = "linux"))]
     CheckAdmissionPolicies(selection::check::Args),
@@ -115,7 +117,13 @@ pub async fn main(fb: FacebookInit) -> ExitCode {
             Ok(Args::Ranker(args)) if args.is_model_selection_preflight() => {
                 args.emit_model_selection_preflight();
             }
-            Ok(_) => selection::emit_model_selection_preflight_error("expected ranker preflight"),
+            #[cfg(target_os = "linux")]
+            Ok(Args::Selection(args)) if args.is_model_selection_preflight() => {
+                args.emit_model_selection_preflight();
+            }
+            Ok(_) => selection::emit_model_selection_preflight_error(
+                "expected ranker or selection preflight",
+            ),
             Err(error) => selection::emit_model_selection_preflight_error(error),
         }
         return ExitCode::SUCCESS;
@@ -194,6 +202,8 @@ pub async fn main(fb: FacebookInit) -> ExitCode {
         #[cfg(fbcode_build)]
         Args::SchedulerRehydrate(args) => scheduler::rehydrate::rehydrate(fb, args).await,
         Args::Targets(args) => targets::main(args),
+        #[cfg(all(fbcode_build, target_os = "linux"))]
+        Args::Selection(args) => verse_citadel_adaptor::selection_cli::main(fb, args).await,
         #[cfg(all(fbcode_build, target_os = "linux"))]
         Args::Verse(args) => verse_citadel_adaptor::main(fb, args).await,
         #[cfg(all(fbcode_build, target_os = "linux"))]
