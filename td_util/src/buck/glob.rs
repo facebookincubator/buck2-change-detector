@@ -114,6 +114,14 @@ mod tests {
             "foo/bar/baz/file.txt",
             false,
         );
+        // Only exclusions: with no include pattern nothing matches, not even
+        // a path that no exclusion covers.
+        many(&["!foo/bar/baz/**"], "foo/bar/hello/file.txt", false);
+        many(
+            &["!foo/bar/baz/**", "!**/*.md"],
+            "elsewhere/file.txt",
+            false,
+        );
     }
 
     #[test]
