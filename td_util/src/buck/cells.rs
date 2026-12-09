@@ -25,7 +25,7 @@ use crate::types::CellRelativePath;
 use crate::types::ProjectRelativePath;
 
 /// The value of `buildfile.name` if omitted.
-const DEFAULT_BUILD_FILES: &[&str] = &["BUCK.v2", "BUCK"];
+const DEFAULT_BUILD_FILES: &[&str] = &["BUCK"];
 
 #[derive(Debug)]
 struct CellData {
@@ -323,7 +323,7 @@ mod tests {
         );
         assert_eq!(
             cells.build_files(&CellName::new("cell3")).unwrap(),
-            &["BUCK.v2", "BUCK"]
+            &["BUCK"]
         );
         assert!(cells.build_files(&CellName::new("cell4")).is_err());
         assert!(cells.is_target_file_path("cell1//pkg/TARGETS").unwrap());
@@ -331,6 +331,7 @@ mod tests {
         assert!(cells.is_target_file_path("cell2//pkg/A2").unwrap());
         assert!(!cells.is_target_file_path("cell2//pkg/A1.v2").unwrap());
         assert!(cells.is_target_file_path("cell3//pkg/BUCK").unwrap());
+        assert!(!cells.is_target_file_path("cell3//pkg/BUCK.v2").unwrap());
         assert!(!cells.is_target_file_path("cell3//pkg/BUCK.txt").unwrap());
         assert!(cells.is_target_file_path("cell4//pkg/BUCK").is_err());
     }

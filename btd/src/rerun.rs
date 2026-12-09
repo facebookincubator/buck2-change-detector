@@ -189,7 +189,7 @@ fn rerun_build_file_existence(
 
         if path.is_target_file(cells)? {
             let package = Package::new(path.parent().as_str());
-            // If we have both Unknown and Present (e.g. BUCK deleted and BUCK.v2 created)
+            // If we have both Unknown and Present (e.g. TARGETS deleted and BUCK created)
             // we should prefer Present.
             if status == PackageStatus::Unknown {
                 result.entry(package).or_insert(status);
@@ -252,6 +252,15 @@ mod tests {
     use td_util_buck::types::TargetLabel;
 
     use super::*;
+
+    /// `CellInfo::testing()` with two build file names in the `foo` cell.
+    fn cells_with_two_build_file_names() -> CellInfo {
+        let mut cells = CellInfo::testing();
+        cells
+            .parse_config_data(r#"{"foo//buildfile.name":"TARGETS,BUCK"}"#)
+            .unwrap();
+        cells
+    }
 
     #[test]
     fn test_rerun_globs() {
@@ -351,7 +360,7 @@ mod tests {
     fn test_rerun_build_file_existence() {
         let changes = Changes::testing(&[
             Status::Added(CellPath::new("foo//b/c/d/BUCK")),
-            Status::Removed(CellPath::new("foo//a/b/BUCK.v2")),
+            Status::Removed(CellPath::new("foo//a/b/BUCK")),
             Status::Added(CellPath::new("fbcode//pkg/hello/TARGETS")),
         ]);
         let cells = CellInfo::testing();
@@ -371,8 +380,8 @@ mod tests {
     fn test_more_than_one_build_file() {
         // if a package has more than one build file and only one of them is removed
         // the state of this package is modified
-        let changes = Changes::testing(&[Status::Removed(CellPath::new("foo//a/b/c/BUCK.v2"))]);
-        let cells = CellInfo::testing();
+        let changes = Changes::testing(&[Status::Removed(CellPath::new("foo//a/b/c/TARGETS"))]);
+        let cells = cells_with_two_build_file_names();
         let changed_package = rerun_build_file_existence(&cells, &changes).unwrap();
         assert_eq!(changed_package.len(), 1);
         assert_eq!(
@@ -386,10 +395,10 @@ mod tests {
         // if a package has more than one build file and only one of them is removed
         // the state of this package is removed
         let changes = Changes::testing(&[
-            Status::Removed(CellPath::new("foo//a/b/c/BUCK.v2")),
+            Status::Removed(CellPath::new("foo//a/b/c/TARGETS")),
             Status::Removed(CellPath::new("foo//a/b/c/BUCK")),
         ]);
-        let cells = CellInfo::testing();
+        let cells = cells_with_two_build_file_names();
         let changed_package = rerun_build_file_existence(&cells, &changes).unwrap();
         assert_eq!(changed_package.len(), 1);
         assert_eq!(
@@ -522,7 +531,7 @@ mod tests {
     fn test_rerun_e2e() {
         let target_entries = vec![
             TargetsEntry::Import(BuckImport {
-                file: CellPath::new("foo//a/b/c/BUCK.v2"),
+                file: CellPath::new("foo//a/b/c/TARGETS"),
                 imports: Box::new([]),
                 package: Some(Package::new("foo//a/b/c")),
             }),
@@ -538,9 +547,9 @@ mod tests {
             }),
         ];
         let base = Targets::new(target_entries);
-        let cells = CellInfo::testing();
+        let cells = cells_with_two_build_file_names();
         let changes = Changes::testing(&[
-            Status::Removed(CellPath::new("foo//a/b/c/BUCK.v2")),
+            Status::Removed(CellPath::new("foo//a/b/c/TARGETS")),
             Status::Removed(CellPath::new("foo//a/b/c/BUCK")),
             Status::Removed(CellPath::new("foo//a/b/c/hello.cpp")),
             Status::Added(CellPath::new("bar//b/c/d.cpp")),

@@ -471,7 +471,7 @@ impl CellPath {
     ///     CellPath::new("foo//bar/BUCK.v2")
     ///         .is_target_file(&cells)
     ///         .unwrap(),
-    ///     true
+    ///     false
     /// );
     /// assert_eq!(
     ///     CellPath::new("foo//bar/NOT_BUCK")
