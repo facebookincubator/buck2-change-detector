@@ -19,6 +19,10 @@ use argfile::Argument;
 use clap::Parser;
 
 pub fn get_args() -> anyhow::Result<Vec<OsString>> {
+    expand_args(args_os())
+}
+
+pub fn expand_args(args: impl IntoIterator<Item = OsString>) -> anyhow::Result<Vec<OsString>> {
     // Buck2 drops empty lines in arg files, so we should do the same.
     fn parse_file_skipping_blanks(content: &str, prefix: char) -> Vec<Argument> {
         let mut res = argfile::parse_fromfile(content, prefix);
@@ -29,8 +33,12 @@ pub fn get_args() -> anyhow::Result<Vec<OsString>> {
         res
     }
 
-    argfile::expand_args_from(args_os(), parse_file_skipping_blanks, argfile::PREFIX)
-        .context("When parsing arg files")
+    argfile::expand_args_from(
+        args.into_iter(),
+        parse_file_skipping_blanks,
+        argfile::PREFIX,
+    )
+    .context("When parsing arg files")
 }
 
 pub fn parse_args<T: Parser>() -> anyhow::Result<T> {
