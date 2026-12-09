@@ -435,7 +435,25 @@ mod linux {
     use supertd_events_rust_logger::SupertdEventsLogger;
 
     static LOG_ENTRY: OnceLock<SupertdEventsLogEntry> = OnceLock::new();
+    static WORKFLOW_RUN_IDS: OnceLock<WorkflowRunIds> = OnceLock::new();
     static FB_INIT: OnceLock<fbinit::FacebookInit> = OnceLock::new();
+
+    #[derive(Default, serde::Serialize)]
+    pub struct WorkflowRunIds {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub sandcastle_instance_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub skycastle_workflow_run_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub skycastle_job_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub skycastle_action_id: Option<String>,
+    }
+
+    /// The workflow identifiers that the process adds to its Scuba events.
+    pub fn workflow_run_ids() -> Option<&'static WorkflowRunIds> {
+        WORKFLOW_RUN_IDS.get()
+    }
 
     /// Initialize the Scuba client for the `supertd_events` dataset.
     ///
@@ -476,7 +494,8 @@ mod linux {
         }
         let mut log_entry = SupertdEventsLogEntry::default();
         add_common_server_data(&mut log_entry);
-        add_sandcastle_columns(&mut log_entry);
+        let run_ids = add_sandcastle_columns(&mut log_entry);
+        let _ = WORKFLOW_RUN_IDS.set(run_ids);
         if LOG_ENTRY.set(log_entry).is_err() {
             tracing::error!("supertd_events Scuba client initialized twice");
         }
@@ -640,13 +659,20 @@ mod linux {
         }
     }
 
-    fn add_sandcastle_columns(log_entry: &mut SupertdEventsLogEntry) {
+    fn workflow_identifier(value: &str) -> Option<String> {
+        let value = value.trim();
+        (!value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()))
+            .then(|| value.to_owned())
+    }
+
+    fn add_sandcastle_columns(log_entry: &mut SupertdEventsLogEntry) -> WorkflowRunIds {
+        let mut run_ids = WorkflowRunIds::default();
         let Some(nexus_path) = std::env::var_os("SANDCASTLE_NEXUS") else {
-            return;
+            return run_ids;
         };
         let nexus_path = std::path::Path::new(&nexus_path);
         if !nexus_path.exists() {
-            return;
+            return run_ids;
         }
         let variables_path = nexus_path.join("variables");
         apply_verifiable("SANDCASTLE_ALIAS_NAME", &variables_path, |value| {
@@ -659,6 +685,7 @@ mod linux {
             log_entry.set_sandcastle_command_name(value);
         });
         apply_verifiable("SANDCASTLE_INSTANCE_ID", &variables_path, |value| {
+            run_ids.sandcastle_instance_id = workflow_identifier(&value);
             log_entry.set_sandcastle_instance_id(value);
         });
         apply_verifiable("SANDCASTLE_IS_DRY_RUN", &variables_path, |value| {
@@ -686,19 +713,31 @@ mod linux {
             log_entry.set_sandcastle_url(value);
         });
         apply_verifiable("SKYCASTLE_ACTION_ID", &variables_path, |value| {
+            run_ids.skycastle_action_id = workflow_identifier(&value);
             log_entry.set_skycastle_action_id(value);
         });
         apply_verifiable("SKYCASTLE_JOB_ID", &variables_path, |value| {
+            run_ids.skycastle_job_id = workflow_identifier(&value);
             log_entry.set_skycastle_job_id(value);
         });
         apply_verifiable("SKYCASTLE_WORKFLOW_RUN_ID", &variables_path, |value| {
+            run_ids.skycastle_workflow_run_id = workflow_identifier(&value);
             log_entry.set_skycastle_workflow_run_id(value);
         });
+        run_ids
     }
 
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn workflow_identifiers_must_be_ascii_digits() {
+            assert_eq!(workflow_identifier("123\n").as_deref(), Some("123"));
+            for invalid in ["", " \n", "123 action", "１２３"] {
+                assert_eq!(workflow_identifier(invalid), None);
+            }
+        }
 
         /// The test runner starts this test, so `init` must not set up logging.
         #[fbinit::test]
