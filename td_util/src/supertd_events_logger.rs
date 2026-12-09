@@ -30,6 +30,15 @@ fn is_test_run_value(value: Option<&std::ffi::OsStr>) -> bool {
     value.is_some_and(|value| !value.is_empty())
 }
 
+/// Whether `NOSUPERTDLOG=1` turns off the logger for this process.
+fn is_disabled() -> bool {
+    is_disabled_value(std::env::var_os("NOSUPERTDLOG").as_deref())
+}
+
+fn is_disabled_value(value: Option<&std::ffi::OsStr>) -> bool {
+    value.is_some_and(|value| value == "1")
+}
+
 /// The sink that the non-Linux logger chooses, before it opens a file or starts
 /// `scribe_cat`.
 #[cfg(any(test, not(target_os = "linux")))]
@@ -120,7 +129,7 @@ mod non_linux {
     /// A test run without `SUPERTD_SCUBA_LOGFILE` starts no `scribe_cat`, so its
     /// samples are not logged.
     pub fn init(_fb: fbinit::FacebookInit) {
-        if env::var_os("NOSUPERTDLOG").is_some_and(|v| v == "1") {
+        if super::is_disabled() {
             return;
         }
 
@@ -432,9 +441,10 @@ mod linux {
     ///
     /// Expects `tracing` to be initialized.
     ///
-    /// A test run sets up nothing, so its samples are not logged.
+    /// A test run and a run with `NOSUPERTDLOG=1` set up nothing, so their
+    /// samples are not logged.
     pub fn init(fb: fbinit::FacebookInit) {
-        if super::is_test_run() {
+        if super::is_test_run() || super::is_disabled() {
             return;
         }
         init_client(fb);
@@ -726,6 +736,16 @@ mod tests {
     #[case::text(Some("true"), true)]
     fn test_is_test_run_value(#[case] value: Option<&str>, #[case] expected: bool) {
         assert_eq!(is_test_run_value(value.map(OsStr::new)), expected);
+    }
+
+    #[rstest]
+    #[case::unset(None, false)]
+    #[case::empty(Some(""), false)]
+    #[case::one(Some("1"), true)]
+    #[case::zero(Some("0"), false)]
+    #[case::text(Some("true"), false)]
+    fn test_is_disabled_value(#[case] value: Option<&str>, #[case] expected: bool) {
+        assert_eq!(is_disabled_value(value.map(OsStr::new)), expected);
     }
 
     #[rstest]
