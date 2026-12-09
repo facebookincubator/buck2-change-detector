@@ -68,6 +68,8 @@ enum Args {
     #[cfg(all(fbcode_build, target_os = "linux"))]
     Orchestrator(orchestrator::Args),
     #[cfg(all(fbcode_build, target_os = "linux"))]
+    XplatOrchestrator(orchestrator::XplatArgs),
+    #[cfg(all(fbcode_build, target_os = "linux"))]
     Ptd(ptd::Args),
     #[cfg(all(fbcode_build, target_os = "linux"))]
     PtdAudit(ptd::audit::Args),
@@ -214,6 +216,8 @@ pub async fn main(fb: FacebookInit) -> ExitCode {
         Args::LlmSelect(args) => llm_select::main(fb, args).await,
         #[cfg(all(fbcode_build, target_os = "linux"))]
         Args::Orchestrator(args) => orchestrator::main(fb, args).await,
+        #[cfg(all(fbcode_build, target_os = "linux"))]
+        Args::XplatOrchestrator(args) => orchestrator::xplat_main(fb, args).await,
         #[cfg(all(fbcode_build, target_os = "linux"))]
         Args::Ptd(args) => ptd::main(args).await,
         #[cfg(all(fbcode_build, target_os = "linux"))]
