@@ -24,14 +24,19 @@ pub fn check_boolean_knob(name: &str) -> bool {
 }
 
 /// Reads a boolean knob and preserves a missing or failed value.
+pub fn read_boolean_knob(name: &str) -> Option<bool> {
+    read_boolean_knob_with_switch(name, None)
+}
+
+/// Reads a boolean knob with a switch and preserves a missing or failed value.
 #[cfg(any(not(fbcode_build), not(target_os = "linux")))]
-pub fn read_boolean_knob(_name: &str) -> Option<bool> {
+pub fn read_boolean_knob_with_switch(_name: &str, _switch_val: Option<&str>) -> Option<bool> {
     None
 }
 
 #[cfg(all(fbcode_build, target_os = "linux"))]
-pub fn read_boolean_knob(name: &str) -> Option<bool> {
-    eval_cached(name, None, None)
+pub fn read_boolean_knob_with_switch(name: &str, switch_val: Option<&str>) -> Option<bool> {
+    eval_cached(name, None, switch_val)
 }
 
 #[cfg(all(fbcode_build, target_os = "linux"))]
@@ -82,18 +87,8 @@ fn get_cached(name: &str, switch_val: Option<&str>) -> Option<i64> {
     )
 }
 
-#[cfg(any(not(fbcode_build), not(target_os = "linux")))]
-pub fn check_boolean_knob_with_switch(
-    _name: &str,
-    _switch_val: Option<&str>,
-    default: bool,
-) -> bool {
-    default
-}
-
-#[cfg(all(fbcode_build, target_os = "linux"))]
 pub fn check_boolean_knob_with_switch(name: &str, switch_val: Option<&str>, default: bool) -> bool {
-    eval_cached(name, None, switch_val).unwrap_or(default)
+    read_boolean_knob_with_switch(name, switch_val).unwrap_or(default)
 }
 
 #[cfg(any(not(fbcode_build), not(target_os = "linux")))]
