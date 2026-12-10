@@ -12,6 +12,8 @@ use std::collections::HashSet;
 
 use td_util::prelude::*;
 use td_util_buck::cells::CellInfo;
+use td_util_buck::invalidation_patterns::GraphChangePolicy;
+use td_util_buck::invalidation_patterns::classify_graph_change;
 use td_util_buck::types::CellPath;
 use td_util_buck::types::Package;
 use td_util_buck::types::ProjectRelativePath;
@@ -89,14 +91,79 @@ impl Changes {
     pub fn filter_by_extension(&self, f: impl Fn(Option<&str>) -> bool) -> Changes {
         self.filter_by_cell_path(|x| f(x.extension()))
     }
+
+    /// Combines the graph effects of the modified and removed paths. Added
+    /// paths use the normal package rerun path.
+    pub fn graph_change_policy(&self) -> GraphChangePolicy {
+        self.status_cell_paths()
+            .filter_map(|status| match status {
+                Status::Modified(path) | Status::Removed(path) => Some(classify_graph_change(path)),
+                Status::Added(_) => None,
+            })
+            .fold(GraphChangePolicy::default(), GraphChangePolicy::combine)
+    }
 }
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
     use td_util_buck::types::CellPath;
     use td_util_buck::types::ProjectRelativePath;
 
     use super::*;
     use crate::sapling::status::Status;
+
+    #[rstest]
+    #[case::buckconfig_among_source_files(&["fbcode/some/file.rs", ".buckconfig"], true)]
+    #[case::mode_dir_wrong_cell_prefix(&["fbcode/some/file.rs", "fbcode/mode/opt/config"], false)]
+    #[case::only_source_and_build_files(&["fbcode/some/file.rs", "fbcode/pkg/BUCK"], false)]
+    #[case::only_source_files(&["fbcode/some/file.rs", "fbcode/other/file.cpp"], false)]
+    fn graph_change_policy_selects_all_targets(#[case] paths: &[&str], #[case] expected: bool) {
+        let cells = CellInfo::testing();
+        let changes = Changes::new(
+            &cells,
+            paths
+                .iter()
+                .map(|p| Status::Modified(ProjectRelativePath::new(p)))
+                .collect(),
+        )
+        .unwrap();
+        assert_eq!(
+            changes.graph_change_policy().selects_all_targets(),
+            expected
+        );
+    }
+
+    #[rstest]
+    #[case::added_buckconfigs_do_not_invalidate(
+        &["A:.buckconfig", "M:fbcode/some/file.rs"],
+        false
+    )]
+    #[case::modified_buckconfig_invalidates(&["M:.buckconfig", "M:fbcode/some/file.rs"], true)]
+    #[case::removed_buckconfig_invalidates(&["R:.buckconfig"], true)]
+    fn graph_change_policy_respects_status(#[case] entries: &[&str], #[case] expected: bool) {
+        let cells = CellInfo::testing();
+        let changes = Changes::new(
+            &cells,
+            entries
+                .iter()
+                .map(|e| {
+                    let (prefix, path) = e.split_at(2);
+                    let prp = ProjectRelativePath::new(path);
+                    match prefix {
+                        "A:" => Status::Added(prp),
+                        "M:" => Status::Modified(prp),
+                        "R:" => Status::Removed(prp),
+                        _ => panic!("invalid status prefix: {prefix}"),
+                    }
+                })
+                .collect(),
+        )
+        .unwrap();
+        assert_eq!(
+            changes.graph_change_policy().selects_all_targets(),
+            expected
+        );
+    }
 
     #[test]
     fn test_changes_empty() {

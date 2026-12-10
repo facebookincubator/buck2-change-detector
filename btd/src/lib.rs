@@ -24,6 +24,7 @@ pub mod output;
 pub mod rerun;
 pub mod sapling;
 pub mod sudo;
+pub mod version_delta;
 
 use std::collections::BTreeMap;
 use std::collections::HashSet;
@@ -310,7 +311,7 @@ pub fn main(args: Args) -> Result<(), WorkflowError> {
         )?;
     }
 
-    let barrier_enabled = td_util::knobs::check_boolean_knob(diff::TERMINAL_FOR_CI_SRCS_KNOB);
+    let barrier_enabled = diff::terminal_for_ci_srcs_enabled();
     let recursive = if args.glean {
         step("glean changes");
         glean::glean_changes(&base, &diff, &changes, args.depth, barrier_enabled)

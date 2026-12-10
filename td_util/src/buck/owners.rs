@@ -15,8 +15,11 @@ use anyhow::Context as _;
 use indexmap::IndexMap;
 use serde::Deserialize;
 use serde::Serialize;
+use tracing::debug;
+use tracing::trace;
 
 use crate::package_canonicalizer::PackageCanonicalizer;
+use crate::run::Buck2;
 use crate::types::ProjectRelativePath;
 use crate::types::TargetLabel;
 
@@ -147,9 +150,124 @@ impl Default for Owners {
     }
 }
 
+/// Removes the Buck arguments that the owners query does not accept.
+fn filter_unsupported_args(args: &[String]) -> Vec<String> {
+    let unsupported_args = &["--num-threads"];
+    args.iter()
+        .filter(|arg| {
+            !unsupported_args.iter().any(|&unsupported| {
+                *arg == unsupported || arg.starts_with(&format!("{}=", unsupported))
+            })
+        })
+        .cloned()
+        .collect()
+}
+
+/// Runs the Buck owners query for `changed_paths`, which the caller has
+/// already limited to its target universe. Returns `None` when there are no
+/// paths, so that no query ran.
+pub fn run_owners_query(
+    buck2: &mut Buck2,
+    changed_paths: &[ProjectRelativePath],
+    buck_args: &[String],
+) -> anyhow::Result<Option<Owners>> {
+    if changed_paths.is_empty() {
+        debug!("No changes in universe for owners query");
+        return Ok(None);
+    }
+
+    debug!(
+        "Running owners query for {} changed files",
+        changed_paths.len()
+    );
+
+    let filtered_args = filter_unsupported_args(buck_args);
+    let owners_json = buck2.owners(&filtered_args, changed_paths)?;
+    Ok(Some(Owners::from_json(&owners_json)?))
+}
+
+/// The targets that own `changed_paths` in `owners`, which may cover more
+/// paths, each once in order of first appearance, and only when
+/// `passes_ci_srcs_must_match` accepts it.
+pub fn depth_zero_inputs<'o, 'p>(
+    owners: &'o Owners,
+    changed_paths: impl IntoIterator<Item = &'p ProjectRelativePath>,
+    passes_ci_srcs_must_match: impl Fn(&TargetLabel) -> bool,
+) -> Vec<&'o TargetLabel> {
+    let mut seen = HashSet::new();
+    changed_paths
+        .into_iter()
+        .filter_map(|path| match owners.lookup(path) {
+            FileOwners::Owned(targets) => Some(targets),
+            FileOwners::NotExamined | FileOwners::Unowned => None,
+        })
+        .flatten()
+        .filter(|target| seen.insert(*target))
+        .filter(|target| {
+            trace!("Processing target from owners query: {}", target);
+            passes_ci_srcs_must_match(target)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_filter_unsupported_args_with_equals_format() {
+        let args = vec![
+            "--json".to_string(),
+            "--num-threads=30".to_string(),
+            "--other-arg".to_string(),
+        ];
+        let filtered = filter_unsupported_args(&args);
+        assert_eq!(filtered, vec!["--json", "--other-arg"]);
+
+        let args = vec![
+            "--json".to_string(),
+            "--num-threads=8".to_string(),
+            "--verbose".to_string(),
+            "--other-flag=value".to_string(),
+        ];
+        let filtered = filter_unsupported_args(&args);
+        assert_eq!(filtered, vec!["--json", "--verbose", "--other-flag=value"]);
+    }
+
+    #[test]
+    fn test_filter_unsupported_args_comprehensive() {
+        let args = vec![
+            "--json".to_string(),
+            "--verbose".to_string(),
+            "--num-threads=8".to_string(),
+            "--other-flag=value".to_string(),
+            "--keep-this".to_string(),
+        ];
+        let filtered = filter_unsupported_args(&args);
+        assert_eq!(
+            filtered,
+            vec!["--json", "--verbose", "--other-flag=value", "--keep-this"]
+        );
+    }
+
+    #[test]
+    fn test_filter_unsupported_args_edge_cases() {
+        let args = vec!["--num-threads=key=value".to_string(), "--json".to_string()];
+        let filtered = filter_unsupported_args(&args);
+        assert_eq!(filtered, vec!["--json"]);
+
+        let args = vec!["--num-threads=".to_string(), "--json".to_string()];
+        let filtered = filter_unsupported_args(&args);
+        assert_eq!(filtered, vec!["--json"]);
+
+        let args = vec![
+            "--supported-flag=value".to_string(),
+            "--num-threads=30".to_string(),
+            "--json".to_string(),
+        ];
+        let filtered = filter_unsupported_args(&args);
+        assert_eq!(filtered, vec!["--supported-flag=value", "--json"]);
+    }
 
     fn owned(owners: &Owners, path: &str) -> Vec<TargetLabel> {
         match owners.lookup(&ProjectRelativePath::new(path)) {

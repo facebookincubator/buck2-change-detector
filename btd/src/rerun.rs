@@ -24,6 +24,17 @@ use td_util_buck::types::Package;
 use crate::changes::Changes;
 use crate::sapling::status::Status;
 
+/// Whether BTD v2 skips the re-query of packages that failed to evaluate in
+/// the base graph when the changeset cannot change how Buck evaluates them.
+/// Every BTD v2 caller reads the setting through this function.
+pub fn scoped_errored_package_rerun_enabled() -> bool {
+    td_util::knobs::check_boolean_knob_with_switch(
+        "ci_efficiency/citadel:enable_scoped_errored_package_rerun",
+        None,
+        true,
+    )
+}
+
 /// Do we know for sure the package is present, or is it perhaps missing.
 #[derive(Debug, PartialEq, Eq, Hash)]
 pub enum PackageStatus {

@@ -43,6 +43,12 @@ const CI_TERMINAL_FOR_CI_SRCS_LABEL: &str = "ci:terminal-for-ci-srcs";
 /// JustKnob gating the terminal-for-ci-srcs rdeps barrier (T275166280); default off until ramped.
 pub const TERMINAL_FOR_CI_SRCS_KNOB: &str = "ci_efficiency/citadel:enable_terminal_for_ci_srcs";
 
+/// Whether the terminal-for-ci-srcs rdeps barrier is on. Every BTD caller
+/// reads the barrier through this function, so all of them see one value.
+pub fn terminal_for_ci_srcs_enabled() -> bool {
+    td_util::knobs::check_boolean_knob(TERMINAL_FOR_CI_SRCS_KNOB)
+}
+
 /// Given the state, which .bzl files have changed, either directly or by transitive dependencies
 fn changed_bzl_files<'a>(
     state: &'a Targets,

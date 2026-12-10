@@ -10,6 +10,7 @@
 
 //! Equivalent to the Buck2 `glob` to the greatest extent possible.
 
+use bitvec::prelude::*;
 use glob::MatchOptions;
 use glob::Pattern;
 use itertools::Either;
@@ -63,6 +64,68 @@ impl GlobSpec {
     pub fn matches(&self, path: &ProjectRelativePath) -> bool {
         self.include.matches(path) && !self.exclude.matches(path)
     }
+}
+
+/// Which changed files one `ci_srcs` pattern matches. A pattern that starts
+/// with `!` excludes the files that it matches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GlobMatchResult {
+    pub is_negated: bool,
+    pub matching_files: BitVec,
+}
+
+impl GlobMatchResult {
+    pub fn new(pattern_string: &str, changed_files: &[&ProjectRelativePath]) -> Self {
+        let (is_negated, pattern) = match pattern_string.strip_prefix('!') {
+            Some(pattern) => (true, pattern),
+            None => (false, pattern_string),
+        };
+        let glob_set = GlobSet::new(&[pattern]);
+        let matching_files = changed_files
+            .iter()
+            .map(|file| glob_set.matches(file))
+            .collect();
+        Self {
+            is_negated,
+            matching_files,
+        }
+    }
+}
+
+/// The changed files that some pattern of `results` includes and no pattern
+/// excludes.
+pub fn passing_files<'r>(
+    results: impl Iterator<Item = &'r GlobMatchResult>,
+    num_changed_files: usize,
+) -> BitVec {
+    let mut include_bits = BitVec::repeat(false, num_changed_files);
+    let mut exclude_bits = BitVec::repeat(false, num_changed_files);
+
+    for result in results {
+        if result.is_negated {
+            exclude_bits |= &result.matching_files;
+        } else {
+            include_bits |= &result.matching_files;
+        }
+    }
+
+    include_bits & !exclude_bits
+}
+
+/// Whether a target with `ci_srcs_must_match` `patterns` passes its gate for
+/// `changed_files`: no patterns, or a changed file that the patterns pass.
+pub fn passes_ci_srcs_must_match(
+    patterns: &[String],
+    changed_files: &[&ProjectRelativePath],
+) -> bool {
+    if patterns.is_empty() {
+        return true;
+    }
+    let results: Vec<_> = patterns
+        .iter()
+        .map(|pattern| GlobMatchResult::new(pattern, changed_files))
+        .collect();
+    passing_files(results.iter(), changed_files.len()).any()
 }
 
 #[cfg(test)]
