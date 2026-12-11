@@ -17,6 +17,9 @@ const EXIT_CODE_WARNING: u8 = 2;
 const EXIT_CODE_SKIPPED: u8 = 3;
 const EXIT_CODE_USER_FAILURE: u8 = 4;
 const EXIT_CODE_INFRA_FAILURE: u8 = 5;
+/// A selection's base graph is unhealthy, and the change does not repair it.
+/// Exit code 75 already means a skipped graph publication.
+const EXIT_CODE_UNHEALTHY_BASE_GRAPH: u8 = 76;
 
 // Error type for workflow errors.
 // Supports setting a workflow status by using custom constructors for [`Self::ReturnStatus`]
@@ -45,6 +48,10 @@ impl WorkflowError {
 
     pub fn infra_failure(message: String) -> Self {
         Self::ReturnStatus(message, EXIT_CODE_INFRA_FAILURE)
+    }
+
+    pub fn unhealthy_base_graph(message: String) -> Self {
+        Self::ReturnStatus(message, EXIT_CODE_UNHEALTHY_BASE_GRAPH)
     }
 }
 
