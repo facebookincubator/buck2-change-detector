@@ -5,6 +5,10 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Publish this tag as well as latest (empty for the dated schedule)
+        required: false
 
 permissions:
   contents: write
@@ -39,10 +43,17 @@ jobs:
           echo "tags_count=$tags_count" >> "$GITHUB_OUTPUT"
       - id: check_if_we_need_to_tag
         name: Check if we should publish a dated tag
+        env:
+          DISPATCH_TAG: ${{ inputs.tag }}
         run: |
           tags_count=${{ steps.get_tags_count.outputs.tags_count }}
           day=${{ steps.get_date.outputs.day }}
           tag=${{ steps.get_date.outputs.tag }}
+
+          if [[ -n "$DISPATCH_TAG" ]]; then
+            echo "new_tag=${DISPATCH_TAG}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           if (( day < 15 && tags_count < 1 )); then
             echo "new_tag=${tag}" >> "$GITHUB_OUTPUT"
@@ -62,6 +73,10 @@ jobs:
             target: x86_64-unknown-linux-musl
             archive: btd-x86_64-unknown-linux-musl.tar.gz
             artifact: btd-x86_64-unknown-linux-musl
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            archive: btd-aarch64-unknown-linux-musl.tar.gz
+            artifact: btd-aarch64-unknown-linux-musl
           - os: macos-latest
             target: aarch64-apple-darwin
             archive: btd-aarch64-apple-darwin.tar.gz
@@ -86,7 +101,7 @@ jobs:
           prefix-key: btd-release
           key: ${{ matrix.target }}
       - name: Install musl build tools
-        if: matrix.target == 'x86_64-unknown-linux-musl'
+        if: endsWith(matrix.target, '-unknown-linux-musl')
         run: |
           sudo apt-get update
           sudo apt-get install -y musl-tools
