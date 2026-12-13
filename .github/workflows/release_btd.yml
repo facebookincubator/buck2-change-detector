@@ -35,10 +35,10 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - id: get_tags_count
         name: Count dated tags already published this month
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          url="https://api.github.com/repos/$GITHUB_REPOSITORY/tags"
-          curl --retry 5 -fsSL "$url" -o tags.json
-          tags=$(jq -r ".[].name" tags.json)
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags" --jq ".[].name")
           tags_count=$(echo "$tags" | grep -c "^${{ steps.get_date.outputs.month }}" || true)
           echo "tags_count=$tags_count" >> "$GITHUB_OUTPUT"
       - id: check_if_we_need_to_tag
@@ -92,10 +92,11 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: nightly-2026-07-05
-          targets: ${{ matrix.target }}
+      # The toolchain is the one the repository's rust-toolchain file names, which overrides any other.
+      - name: Install the toolchain and target
+        run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
           prefix-key: btd-release
