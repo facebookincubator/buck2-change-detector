@@ -64,14 +64,18 @@ pub enum CacheType {
 /// Load a recorded cache and switch to replay mode: no external calls are made
 /// from this point, and a call with no recorded result panics.
 pub fn replay_external_calls(path: &Path) -> anyhow::Result<()> {
-    CACHE.load_cache_for_replay(path, Mode::Replay)
+    CACHE.load_cache_for_replay(path, Mode::Replay)?;
+    crate::ci_telemetry::disable();
+    Ok(())
 }
 
 /// Replay every namespace strictly except model selection history. Missing
 /// history entries use the live reader and can be saved with `save_cache`.
 /// Callers must restrict this mode to local runs.
 pub fn replay_with_live_model_selection_history(path: &Path) -> anyhow::Result<()> {
-    CACHE.load_cache_for_replay(path, Mode::ReplayWithLiveModelSelectionHistory)
+    CACHE.load_cache_for_replay(path, Mode::ReplayWithLiveModelSelectionHistory)?;
+    crate::ci_telemetry::disable();
+    Ok(())
 }
 
 /// Enables result retention for subsequent `save_cache` calls.

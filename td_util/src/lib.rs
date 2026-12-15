@@ -9,6 +9,7 @@
  */
 
 #![forbid(unsafe_code)]
+pub mod ci_telemetry;
 pub mod cli;
 pub mod command;
 pub mod executor;

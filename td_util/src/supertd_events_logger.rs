@@ -19,26 +19,6 @@ pub fn build_revision() -> &'static str {
     build_info::BuildInfo::get_revision()
 }
 
-/// Whether this process runs as a test. The test runner (TPX) sets
-/// `TPX_IS_TEST_EXECUTION` for each test and for every process that the test
-/// starts.
-fn is_test_run() -> bool {
-    is_test_run_value(std::env::var_os("TPX_IS_TEST_EXECUTION").as_deref())
-}
-
-fn is_test_run_value(value: Option<&std::ffi::OsStr>) -> bool {
-    value.is_some_and(|value| !value.is_empty())
-}
-
-/// Whether `NOSUPERTDLOG=1` turns off the logger for this process.
-fn is_disabled() -> bool {
-    is_disabled_value(std::env::var_os("NOSUPERTDLOG").as_deref())
-}
-
-fn is_disabled_value(value: Option<&std::ffi::OsStr>) -> bool {
-    value.is_some_and(|value| value == "1")
-}
-
 /// The sink that the non-Linux logger chooses, before it opens a file or starts
 /// `scribe_cat`.
 #[cfg(any(test, not(target_os = "linux")))]
@@ -64,7 +44,10 @@ fn sink_target(log_file: Option<std::ffi::OsString>, test_run: bool) -> Option<S
 /// `NOSUPERTDLOG=1`, or when the log file does not open.
 #[cfg(any(test, not(target_os = "linux")))]
 fn configured_sink_target() -> Option<SinkTarget> {
-    sink_target(std::env::var_os("SUPERTD_SCUBA_LOGFILE"), is_test_run())
+    sink_target(
+        std::env::var_os("SUPERTD_SCUBA_LOGFILE"),
+        crate::ci_telemetry::is_test_run(),
+    )
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -129,7 +112,7 @@ mod non_linux {
     /// A test run without `SUPERTD_SCUBA_LOGFILE` starts no `scribe_cat`, so its
     /// samples are not logged.
     pub fn init(_fb: fbinit::FacebookInit) {
-        if super::is_disabled() {
+        if crate::ci_telemetry::is_disabled() {
             return;
         }
 
@@ -252,6 +235,9 @@ mod non_linux {
     /// and otherwise swallowed (telemetry is fire-and-forget).
     #[doc(hidden)]
     pub fn log(sample: &ScubaSample) {
+        if crate::ci_telemetry::is_disabled() {
+            return;
+        }
         let Some(sink) = LOGGER.get() else {
             return;
         };
@@ -434,6 +420,8 @@ mod linux {
     use supertd_events_rust_logger::SupertdEventsLogEntry;
     use supertd_events_rust_logger::SupertdEventsLogger;
 
+    use crate::ci_telemetry::workflow_identifier;
+
     static LOG_ENTRY: OnceLock<SupertdEventsLogEntry> = OnceLock::new();
     static WORKFLOW_RUN_IDS: OnceLock<WorkflowRunIds> = OnceLock::new();
     static FB_INIT: OnceLock<fbinit::FacebookInit> = OnceLock::new();
@@ -462,7 +450,7 @@ mod linux {
     /// A test run and a run with `NOSUPERTDLOG=1` set up nothing, so their
     /// samples are not logged.
     pub fn init(fb: fbinit::FacebookInit) {
-        if super::is_test_run() || super::is_disabled() {
+        if crate::ci_telemetry::is_test_run() || crate::ci_telemetry::is_disabled() {
             return;
         }
         init_client(fb);
@@ -580,6 +568,9 @@ mod linux {
 
     #[doc(hidden)]
     pub fn log(log_entry: &SupertdEventsLogEntry) {
+        if crate::ci_telemetry::is_disabled() {
+            return;
+        }
         if let Some(&fb) = FB_INIT.get() {
             if let Err(e) = SupertdEventsLogger::from_entry(fb, log_entry).log() {
                 tracing::error!("Failed to flush supertd_events Scuba: {:?}", e);
@@ -659,12 +650,6 @@ mod linux {
         }
     }
 
-    fn workflow_identifier(value: &str) -> Option<String> {
-        let value = value.trim();
-        (!value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()))
-            .then(|| value.to_owned())
-    }
-
     fn add_sandcastle_columns(log_entry: &mut SupertdEventsLogEntry) -> WorkflowRunIds {
         let mut run_ids = WorkflowRunIds::default();
         let Some(nexus_path) = std::env::var_os("SANDCASTLE_NEXUS") else {
@@ -731,19 +716,11 @@ mod linux {
     mod tests {
         use super::*;
 
-        #[test]
-        fn workflow_identifiers_must_be_ascii_digits() {
-            assert_eq!(workflow_identifier("123\n").as_deref(), Some("123"));
-            for invalid in ["", " \n", "123 action", "１２３"] {
-                assert_eq!(workflow_identifier(invalid), None);
-            }
-        }
-
         /// The test runner starts this test, so `init` must not set up logging.
         #[fbinit::test]
         fn test_init_skips_logging_in_test_run(fb: fbinit::FacebookInit) {
             assert!(
-                super::super::is_test_run(),
+                crate::ci_telemetry::is_test_run(),
                 "run this test with the test runner, which sets TPX_IS_TEST_EXECUTION"
             );
 
@@ -762,30 +739,9 @@ mod linux {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsStr;
-
     use rstest::rstest;
 
     use super::*;
-
-    #[rstest]
-    #[case::unset(None, false)]
-    #[case::empty(Some(""), false)]
-    #[case::one(Some("1"), true)]
-    #[case::text(Some("true"), true)]
-    fn test_is_test_run_value(#[case] value: Option<&str>, #[case] expected: bool) {
-        assert_eq!(is_test_run_value(value.map(OsStr::new)), expected);
-    }
-
-    #[rstest]
-    #[case::unset(None, false)]
-    #[case::empty(Some(""), false)]
-    #[case::one(Some("1"), true)]
-    #[case::zero(Some("0"), false)]
-    #[case::text(Some("true"), false)]
-    fn test_is_disabled_value(#[case] value: Option<&str>, #[case] expected: bool) {
-        assert_eq!(is_disabled_value(value.map(OsStr::new)), expected);
-    }
 
     #[rstest]
     #[case::run(None, false, Some(SinkTarget::ScribeCat))]

@@ -39,6 +39,10 @@ pub struct OdsPoint {
 
 #[async_trait]
 pub trait OdsSender: Send + Sync {
+    fn is_enabled(&self) -> bool {
+        true
+    }
+
     async fn send(
         &self,
         fb: FacebookInit,
@@ -97,7 +101,7 @@ impl OdsSink {
     /// ODS telemetry is alert-only: transport errors and timeouts cannot fail
     /// the caller's ranking or scheduling work.
     pub async fn send_tagged(&self, points: Vec<OdsPoint>, timeout: Duration) {
-        if points.is_empty() {
+        if points.is_empty() || !self.sender.is_enabled() {
             return;
         }
         match tokio::time::timeout(
@@ -123,9 +127,9 @@ impl OdsSink {
     ///
     /// # Panics
     ///
-    /// Outside a Tokio runtime, when `points` is not empty.
+    /// Outside a Tokio runtime, when `points` is not empty and the sender is enabled.
     pub fn spawn_send_tagged(self, points: Vec<OdsPoint>, timeout: Duration) -> BackgroundSend {
-        if points.is_empty() {
+        if points.is_empty() || !self.sender.is_enabled() {
             return BackgroundSend::none();
         }
         BackgroundSend(Some(tokio::spawn(async move {
@@ -189,6 +193,10 @@ struct RouterSender;
 
 #[async_trait]
 impl OdsSender for RouterSender {
+    fn is_enabled(&self) -> bool {
+        crate::ci_telemetry::is_enabled()
+    }
+
     async fn send(
         &self,
         fb: FacebookInit,
@@ -309,6 +317,19 @@ mod tests {
         assert_eq!(
             sink.source_entity,
             format!("example.host.{}", hostname.to_string_lossy())
+        );
+    }
+
+    #[fbinit::test]
+    async fn test_new_sink_skips_send_when_ci_telemetry_disabled(fb: FacebookInit) {
+        let sink = OdsSink::new(fb, "example_category", 41, "example").unwrap();
+        let background = sink.spawn_send_tagged(
+            vec![point("runs", "example.status.success", 1.0)],
+            Duration::from_secs(60),
+        );
+        assert!(
+            !background.is_started(),
+            "OdsSink::new must not start a background send when CI telemetry is disabled"
         );
     }
 
