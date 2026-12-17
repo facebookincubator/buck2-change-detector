@@ -38,7 +38,7 @@ pub fn elapsed() -> Duration {
 }
 
 pub fn step(name: &str) {
-    info!("Starting {} at {:.3}s", name, elapsed().as_secs_f64());
+    info!(target: "td_util::logging", "Starting {} at {:.3}s", name, elapsed().as_secs_f64());
 }
 
 pub fn rss_mb() -> u64 {
@@ -70,15 +70,15 @@ fn status_mb(field: &str) -> Option<u64> {
 /// is `main` or `worker` and `<action>` is `spawn`/`start`/`done`/`join`/`info`.
 /// `Phase` logs `start`/`done`; `bg_spawn`/`bg_join`/`bg_info` log the rest.
 pub fn bg_spawn(name: &str) {
-    info!("[main] spawn {}", name);
+    info!(target: "td_util::logging", "[main] spawn {}", name);
 }
 
 pub fn bg_join(name: &str) {
-    info!("[main] join  {}", name);
+    info!(target: "td_util::logging", "[main] join  {}", name);
 }
 
 pub fn bg_info(msg: impl Display) {
-    info!("[main] info  {}", msg);
+    info!(target: "td_util::logging", "[main] info  {}", msg);
 }
 
 /// RAII guard that logs `[role] start <name>` on construction and
@@ -103,7 +103,7 @@ impl Phase {
     }
 
     fn new(name: String, role: &'static str) -> Self {
-        info!("[{}] start {}", role, name);
+        info!(target: "td_util::logging", "[{}] start {}", role, name);
         Self {
             name,
             role,
@@ -115,6 +115,7 @@ impl Phase {
     pub fn done_with(&mut self, detail: impl Display) {
         if let Some(start) = self.start.take() {
             info!(
+                target: "td_util::logging",
                 "[{}] done  {} ({}ms; {})",
                 self.role,
                 self.name,
@@ -129,6 +130,7 @@ impl Drop for Phase {
     fn drop(&mut self) {
         if let Some(start) = self.start.take() {
             info!(
+                target: "td_util::logging",
                 "[{}] done  {} ({}ms)",
                 self.role,
                 self.name,

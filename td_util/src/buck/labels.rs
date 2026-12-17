@@ -17,7 +17,7 @@ use serde::Serialize;
 use serde::de::Error;
 use serde::de::MapAccess;
 use serde::de::Visitor;
-use td_util::string::InternString;
+use td_util_core::string::InternString;
 
 use crate::select::Select;
 use crate::select::Visit;

@@ -42,9 +42,9 @@ mod tests {
         assert_eq!(run_as_sync(async { 42 }), 42);
     }
 
-    #[fbinit::test]
+    #[tokio::test]
     async fn test_run_as_sync_with_runtime() {
-        // Tokio runtime is injected by fbinit. Still, should not panic and should return the result of the future.
+        // Still should not panic and should return the result of the future when a Tokio runtime is active.
         assert_eq!(run_as_sync(async { 42 }), 42);
     }
 

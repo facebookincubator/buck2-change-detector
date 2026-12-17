@@ -22,7 +22,7 @@ use rayon::prelude::*;
 use rustc_hash::FxHasher;
 use serde::Deserialize;
 use serde::Serialize;
-use td_util::no_hash::BuildNoHash;
+use td_util_core::no_hash::BuildNoHash;
 
 use crate::ci_attributes::CiAttributesJson;
 use crate::package_canonicalizer::CanonicalizationStats;
@@ -258,7 +258,7 @@ impl TargetGraph {
     ///
     /// The write runs nested parallel loops on the caller's rayon pool, so
     /// that pool needs deep worker stacks, such as the global pool after
-    /// [`td_util::rayon_pool::init_global`].
+    /// [`td_util_core::rayon_pool::init_global`].
     pub fn write_framed(&self, writer: &mut dyn Write) -> anyhow::Result<()> {
         dense::write(self, writer)
     }

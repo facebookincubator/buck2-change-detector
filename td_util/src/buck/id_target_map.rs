@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 
-use td_util::no_hash::BuildNoHash;
+use td_util_core::no_hash::BuildNoHash;
 use tracing::warn;
 
 use crate::package_resolver::PackageResolver;

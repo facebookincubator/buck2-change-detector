@@ -16,7 +16,7 @@ use std::str::FromStr;
 
 use serde::Deserialize;
 use serde::Serialize;
-use td_util::string::InternString;
+use td_util_core::string::InternString;
 
 use crate::cells::CellInfo;
 use crate::labels::Labels;

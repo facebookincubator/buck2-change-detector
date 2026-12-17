@@ -15,7 +15,7 @@ use std::path::PathBuf;
 
 use anyhow::Context as _;
 use itertools::Itertools;
-use td_util::prelude::*;
+use td_util_core::prelude::*;
 use thiserror::Error;
 
 use crate::ignore_set::IgnoreSet;

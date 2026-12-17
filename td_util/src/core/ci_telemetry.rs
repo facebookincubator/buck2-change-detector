@@ -38,7 +38,8 @@ pub fn is_enabled() -> bool {
 }
 
 /// Whether [`disable`] or `NOSUPERTDLOG=1` turns off logging for this process.
-pub(crate) fn is_disabled() -> bool {
+#[doc(hidden)]
+pub fn is_disabled() -> bool {
     DISABLED.load(Ordering::SeqCst)
         || is_disabled_value(std::env::var_os("NOSUPERTDLOG").as_deref())
 }
@@ -50,7 +51,8 @@ fn is_disabled_value(value: Option<&OsStr>) -> bool {
 /// Whether this process runs as a test. The test runner (TPX) sets
 /// `TPX_IS_TEST_EXECUTION` for each test and for every process that the test
 /// starts.
-pub(crate) fn is_test_run() -> bool {
+#[doc(hidden)]
+pub fn is_test_run() -> bool {
     is_test_run_value(std::env::var_os("TPX_IS_TEST_EXECUTION").as_deref())
 }
 
@@ -58,7 +60,8 @@ fn is_test_run_value(value: Option<&OsStr>) -> bool {
     value.is_some_and(|value| !value.is_empty())
 }
 
-pub(crate) fn workflow_identifier(value: &str) -> Option<String> {
+#[doc(hidden)]
+pub fn workflow_identifier(value: &str) -> Option<String> {
     let value = value.trim();
     (!value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())).then(|| value.to_owned())
 }

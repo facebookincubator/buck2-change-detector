@@ -9,30 +9,11 @@
  */
 
 #![forbid(unsafe_code)]
-pub mod ci_telemetry;
-pub mod cli;
-pub mod command;
-pub mod executor;
-pub mod external_calls_cache;
-pub mod file_io;
-pub mod git;
-pub mod json;
 pub mod knobs;
-pub mod logging;
-pub mod no_hash;
 // @oss-disable: pub mod ods;
-pub mod operation_event;
-pub mod prelude;
-pub mod project;
-pub mod rayon_pool;
-pub mod sapling;
-pub mod string;
 pub mod supertd_events;
 // @oss-disable: pub mod supertd_events_logger;
-pub mod tracing;
-pub mod vcs;
-pub mod workflow_error;
-pub mod zstd;
+pub use td_util_core::*;
 
 /// Initialize `tracing` and `supertd_events` Scuba client.
 ///

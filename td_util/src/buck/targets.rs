@@ -14,7 +14,7 @@ use std::path::Path;
 use rustc_hash::FxHashMap;
 use serde::Deserialize;
 use serde::Serialize;
-use td_util::json;
+use td_util_core::json;
 
 use crate::deserializers::deserialize_tests;
 use crate::labels::Labels;
@@ -252,7 +252,7 @@ mod tests {
     use std::fs;
 
     use serde_json::Value;
-    use td_util::prelude::*;
+    use td_util_core::prelude::*;
     use tempfile::NamedTempFile;
 
     use super::*;

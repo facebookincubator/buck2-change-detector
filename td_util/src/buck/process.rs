@@ -23,7 +23,7 @@ use std::sync::Mutex;
 
 use anyhow::Context as _;
 use anyhow::anyhow;
-use td_util::command::BuckClient;
+use td_util_core::command::BuckClient;
 use tempfile::TempDir;
 use thiserror::Error;
 use tracing::info;

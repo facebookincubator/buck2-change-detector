@@ -57,7 +57,8 @@ pub fn record(alias: &str, canonical: &str) {
         .record(alias, canonical);
 }
 
-pub(crate) fn finish() {
+#[doc(hidden)]
+pub fn finish() {
     if let Some(logs) = ALIAS_LOGS.get() {
         logs.lock()
             .unwrap_or_else(|error| error.into_inner())

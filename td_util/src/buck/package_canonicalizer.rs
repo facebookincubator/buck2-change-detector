@@ -144,7 +144,7 @@ impl<'a> PackageCanonicalizer<'a> {
     }
 
     fn record_alias(&self, alias: &str, canonical: &str) {
-        td_util::logging::symlink_packages::record(alias, canonical);
+        td_util_core::logging::symlink_packages::record(alias, canonical);
         let mut diagnostics = self
             .diagnostics
             .lock()

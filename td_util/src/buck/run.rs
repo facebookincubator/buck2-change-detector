@@ -16,9 +16,9 @@ use std::sync::LazyLock;
 use anyhow::Context as _;
 use audit::audit_cell_arguments;
 use audit::audit_config_arguments;
-use td_util::command::BuckClient;
-use td_util::command::create_at_file_arg;
-use td_util::command::with_command;
+use td_util_core::command::BuckClient;
+use td_util_core::command::create_at_file_arg;
+use td_util_core::command::with_command;
 use thiserror::Error;
 use tracing::info;
 
