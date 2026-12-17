@@ -1,0 +1,16 @@
+[package]
+name = "btd_types"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+parse-display = "0.8.2"
+serde = { version = "1.0", features = ["derive"] }
+td_util_buck = { path = "../../../td_util/src/buck" }
+
+[dev-dependencies]
+rstest = "0.26.1"
+serde_json = "1.0.66"

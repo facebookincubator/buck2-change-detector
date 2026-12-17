@@ -16,7 +16,6 @@ fbinit = { workspace = true }
 glob = "0.3.0"
 globset = "0.4.10"
 itertools = "0.13.0"
-parse-display = "0.8.2"
 regex = "1.5.4"
 serde = {version = "1.0", features = ["derive"]}
 serde_json = "1.0.66"
@@ -26,6 +25,7 @@ tracing = "0.1.22"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 audit = {path = "../audit"}
+btd_types = {path = "src/types"}
 td_util = {path = "../td_util"}
 td_util_buck = {path = "../td_util/src/buck"}
 targets = {path = "../targets"}

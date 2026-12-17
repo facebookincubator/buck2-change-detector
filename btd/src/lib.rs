@@ -24,8 +24,6 @@ pub mod output;
 pub mod rerun;
 pub mod sapling;
 pub mod sudo;
-pub mod version_delta;
-
 use std::collections::BTreeMap;
 use std::collections::HashSet;
 use std::fs::File;
@@ -40,6 +38,7 @@ use anyhow::Context as _;
 use anyhow::anyhow;
 #[cfg(fbcode_build)]
 use btd_run_stats::BTDRunStats;
+pub use btd_types::version_delta;
 use clap::Parser;
 use rustc_hash::FxHashSet;
 use serde::Serialize;
