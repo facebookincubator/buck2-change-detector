@@ -259,6 +259,21 @@ pub async fn pull_commit(rev: &str, cwd: Option<&Path>) -> anyhow::Result<()> {
     run_sl_async(&["pull", "-r", rev], cwd).await.map(|_| ())
 }
 
+/// Write each of `files` as it is at `rev` to the same relative path under
+/// `output_dir` (`sl cat -r REV -o <output_dir>/%p <files>`). A file `rev`
+/// does not have is not written; the call fails when `rev` has none of them.
+pub async fn cat_files(
+    rev: &str,
+    files: &[&str],
+    output_dir: &Path,
+    cwd: Option<&Path>,
+) -> anyhow::Result<()> {
+    let output = format!("{}/%p", output_dir.display());
+    let mut args = vec!["cat", "-r", rev, "-o", output.as_str(), "--"];
+    args.extend_from_slice(files);
+    run_sl_async(&args, cwd).await.map(|_| ())
+}
+
 /// Write the changeset between two revisions to a fresh `NamedTempFile`, the
 /// shape BTD consumes (`--changes`). Convenience over [`status_range`].
 pub async fn changeset_tempfile(
