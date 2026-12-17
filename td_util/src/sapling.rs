@@ -66,6 +66,7 @@ pub async fn commit_distance(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicAncestor {
     pub commit_hash: String,
+    /// The commit date as Unix epoch seconds.
     pub timestamp: i64,
 }
 
@@ -77,13 +78,16 @@ pub async fn public_ancestor_identity(
     rev: &str,
     cwd: Option<&Path>,
 ) -> anyhow::Result<PublicAncestor> {
+    // `hgdate` prints the Unix time and the commit's UTC offset. A `strftime`
+    // format such as `date(date, '%s')` reads the commit's wall-clock time in
+    // the host's timezone, so it shifts commits from other timezones.
     let stdout = run_sl_async(
         &[
             "log",
             "--rev",
             &format!("last(::{rev} & public())"),
             "-T",
-            "{node}\t{date(date, '%s')}\n",
+            "{node}\t{date|hgdate}\n",
         ],
         cwd,
     )
@@ -92,19 +96,26 @@ pub async fn public_ancestor_identity(
         .map_err(|error| error.context(format!("resolving public ancestor of {rev}")))
 }
 
+/// Parse one `<hash>\t<unix seconds> <offset seconds>` record.
 fn parse_public_ancestor(stdout: &str) -> anyhow::Result<PublicAncestor> {
-    let mut fields = stdout.split_whitespace();
-    let hash = fields
-        .next()
-        .ok_or_else(|| anyhow::anyhow!("no public ancestor"))?;
-    let timestamp = fields
-        .next()
-        .ok_or_else(|| anyhow::anyhow!("missing timestamp"))?;
+    let mut records = stdout.lines();
+    let record = records.next().context("no public ancestor")?;
+    anyhow::ensure!(records.next().is_none(), "multiple public ancestor records");
+    let (hash, date) = record
+        .split_once('\t')
+        .with_context(|| format!("missing commit date in `{record}`"))?;
     validate_commit_hash(hash)?;
-    anyhow::ensure!(fields.next().is_none(), "multiple public ancestor records");
+    let (seconds, offset) = date
+        .split_once(' ')
+        .with_context(|| format!("expected `<seconds> <offset>`, got `{date}`"))?;
+    offset
+        .parse::<i64>()
+        .with_context(|| format!("invalid UTC offset in `{date}`"))?;
     Ok(PublicAncestor {
         commit_hash: hash.to_owned(),
-        timestamp: timestamp.parse()?,
+        timestamp: seconds
+            .parse()
+            .with_context(|| format!("invalid Unix timestamp in `{date}`"))?,
     })
 }
 
@@ -323,22 +334,41 @@ fn write_temp(contents: &str) -> anyhow::Result<NamedTempFile> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn public_ancestor_record_requires_one_complete_identity() {
-        let hash = "0123456789abcdef0123456789abcdef01234567";
+    const HASH: &str = "0123456789abcdef0123456789abcdef01234567";
+
+    /// The second date field is the commit's offset in seconds west of UTC. It
+    /// must not change the Unix timestamp.
+    #[rstest::rstest]
+    #[case::utc(1797264409, 0)]
+    #[case::east_of_utc(1797264409, -3600)]
+    #[case::west_of_utc(1797264409, 18000)]
+    #[case::epoch(0, 0)]
+    #[case::before_epoch(-1, -28800)]
+    fn public_ancestor_timestamp_is_the_unix_time_of_any_offset(
+        #[case] seconds: i64,
+        #[case] offset: i64,
+    ) {
         assert_eq!(
-            parse_public_ancestor(&format!("{hash}\t1234\n")).unwrap(),
+            parse_public_ancestor(&format!("{HASH}\t{seconds} {offset}\n")).unwrap(),
             PublicAncestor {
-                commit_hash: hash.to_owned(),
-                timestamp: 1234
+                commit_hash: HASH.to_owned(),
+                timestamp: seconds
             },
         );
+    }
+
+    #[test]
+    fn public_ancestor_record_requires_one_complete_identity() {
         for malformed in [
             String::new(),
-            hash.to_owned(),
-            "bad-hash\t1234".to_owned(),
-            format!("{hash}\tnot-a-timestamp"),
-            format!("{hash}\t1234\n{hash}\t1235\n"),
+            format!("{HASH}\n"),
+            "bad-hash\t1797264409 0\n".to_owned(),
+            format!("{HASH}\t1797264409\n"),
+            format!("{HASH}\tnot-a-timestamp 0\n"),
+            format!("{HASH}\t1797264409 UTC\n"),
+            format!("{HASH}\t1797264409 0 0\n"),
+            format!("{HASH} 1797264409 0\n"),
+            format!("{HASH}\t1797264409 0\n{HASH}\t1797264410 0\n"),
         ] {
             assert!(parse_public_ancestor(&malformed).is_err(), "{malformed:?}");
         }
@@ -358,10 +388,9 @@ mod tests {
 
     #[test]
     fn commit_hash_revset_requires_a_full_hex_hash() {
-        let hash = "0123456789abcdef0123456789abcdef01234567";
         assert_eq!(
-            commit_hash_revset(hash).expect("full hash should parse"),
-            format!("present({hash})")
+            commit_hash_revset(HASH).expect("full hash should parse"),
+            format!("present({HASH})")
         );
         for invalid in [
             "",
