@@ -10,8 +10,6 @@
 
 use std::sync::Arc;
 
-use td_util_buck::targets::BuckTarget;
-
 /// Contains metadata about why a target was impacted and information on the
 /// targets place in the dependency graph.
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
@@ -64,14 +62,10 @@ pub struct WithoutHintsImpactTrace {
 }
 
 impl ImpactTraceData {
-    pub fn new(target: &BuckTarget, kind: RootImpactKind) -> Self {
+    pub fn from_target_label(root_cause_target: String, kind: RootImpactKind) -> Self {
         ImpactTraceData {
             affected_dep: Arc::new(String::new()),
-            root_cause_target: Arc::new(format!(
-                "{}:{}",
-                target.package.as_str(),
-                target.name.as_str()
-            )),
+            root_cause_target: Arc::new(root_cause_target),
             root_cause_reason: kind,
             is_terminal: false,
             added_labels: vec![],

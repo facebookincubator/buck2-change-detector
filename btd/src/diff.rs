@@ -164,6 +164,13 @@ pub use btd_types::impact::ImpactTraceData;
 pub use btd_types::impact::RootImpactKind;
 pub use btd_types::impact::WithoutHintsImpactTrace;
 
+pub fn impact_trace_data(target: &BuckTarget, kind: RootImpactKind) -> ImpactTraceData {
+    ImpactTraceData::from_target_label(
+        format!("{}:{}", target.package.as_str(), target.name.as_str()),
+        kind,
+    )
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct ImmediateChangeOptions {
     pub track_prelude_changes: bool,
@@ -191,7 +198,7 @@ pub fn immediate_target_changes<'a>(
     if has_buckconfig_change {
         let mut ret = GraphImpact::from_non_recursive(
             diff.targets()
-                .map(|t| (t, ImpactTraceData::new(t, RootImpactKind::UniversalFile)))
+                .map(|t| (t, impact_trace_data(t, RootImpactKind::UniversalFile)))
                 .filter(|(t, _)| {
                     is_target_with_buck_dependencies(t)
                         || is_target_with_changed_ci_srcs(t, changes)
@@ -207,7 +214,7 @@ pub fn immediate_target_changes<'a>(
     if base.len_targets_upperbound() == 0 {
         let all_targets = diff
             .targets()
-            .map(|t| (t, ImpactTraceData::new(t, RootImpactKind::SelectAll)))
+            .map(|t| (t, impact_trace_data(t, RootImpactKind::SelectAll)))
             .collect();
         return GraphImpact::from_non_recursive(all_targets);
     }
@@ -227,7 +234,7 @@ pub fn immediate_target_changes<'a>(
             Some(x) => x,
             None => {
                 res.recursive
-                    .push((target, ImpactTraceData::new(target, RootImpactKind::New)));
+                    .push((target, impact_trace_data(target, RootImpactKind::New)));
                 continue;
             }
         };
@@ -304,7 +311,7 @@ pub fn immediate_target_changes<'a>(
         // Hash/Package/Rule reason must win to keep propagating through the barrier.
         if let Some(reason) = change_inputs() {
             res.recursive
-                .push((target, ImpactTraceData::new(target, reason)));
+                .push((target, impact_trace_data(target, reason)));
         } else if let Some(reason) = change_target_ci_labels() {
             let (added_labels, removed_labels) = if reason == RootImpactKind::Labels {
                 compute_ci_label_changes(&old_target.labels, &target.labels)
@@ -317,7 +324,7 @@ pub fn immediate_target_changes<'a>(
                     // We want to add addded and removed labels to trace data so we can flag key differences later on, this only gets included if reason is labels.
                     added_labels,
                     removed_labels,
-                    ..ImpactTraceData::new(target, reason)
+                    ..impact_trace_data(target, reason)
                 },
             ));
         } else if let Some(reason) = change_hash()
@@ -326,7 +333,7 @@ pub fn immediate_target_changes<'a>(
             .or_else(change_ci_srcs)
         {
             res.recursive
-                .push((target, ImpactTraceData::new(target, reason)));
+                .push((target, impact_trace_data(target, reason)));
         } else if let Some(reason) = change_package_ci_labels().or_else(change_package_values) {
             let (added_labels, removed_labels) = if reason == RootImpactKind::Labels {
                 compute_ci_label_changes(
@@ -341,7 +348,7 @@ pub fn immediate_target_changes<'a>(
                 ImpactTraceData {
                     added_labels,
                     removed_labels,
-                    ..ImpactTraceData::new(target, reason)
+                    ..impact_trace_data(target, reason)
                 },
             ));
         }
@@ -350,7 +357,7 @@ pub fn immediate_target_changes<'a>(
     // At this point, only removed targets are left in `old`.
     res.removed = old
         .into_values()
-        .map(|target| (target, ImpactTraceData::new(target, RootImpactKind::Remove)))
+        .map(|target| (target, impact_trace_data(target, RootImpactKind::Remove)))
         .collect();
 
     // Sort to ensure deterministic output
@@ -993,11 +1000,11 @@ mod tests {
         let impact = GraphImpact {
             recursive: vec![(
                 changed_target,
-                ImpactTraceData::new(changed_target, RootImpactKind::Inputs),
+                impact_trace_data(changed_target, RootImpactKind::Inputs),
             )],
             removed: vec![(
                 &removed,
-                ImpactTraceData::new(&removed, RootImpactKind::Remove),
+                impact_trace_data(&removed, RootImpactKind::Remove),
             )],
             ..Default::default()
         };
@@ -2006,8 +2013,7 @@ mod tests {
             "xplat//ci/lint_extra",
             "fbsource//tools/target_determinator/macros/ci_sandcastle.bzl:ci_sandcastle",
         );
-        let names =
-            recursive_names_from_castle(ImpactTraceData::new(&castle, RootImpactKind::Hash));
+        let names = recursive_names_from_castle(impact_trace_data(&castle, RootImpactKind::Hash));
         assert!(
             names.contains(&"castleA".to_owned()),
             "castle itself should be reported, got {names:?}"
@@ -2026,8 +2032,7 @@ mod tests {
             "xplat//ci/lint_extra",
             "fbsource//tools/target_determinator/macros/ci_sandcastle.bzl:ci_sandcastle",
         );
-        let names =
-            recursive_names_from_castle(ImpactTraceData::new(&castle, RootImpactKind::CiSrcs));
+        let names = recursive_names_from_castle(impact_trace_data(&castle, RootImpactKind::CiSrcs));
         assert!(
             names.contains(&"castleA".to_owned()),
             "castle itself should still be reported, got {names:?}"
@@ -2048,7 +2053,7 @@ mod tests {
         );
         let reason = ImpactTraceData {
             via_hints: true,
-            ..ImpactTraceData::new(&castle, RootImpactKind::Hash)
+            ..impact_trace_data(&castle, RootImpactKind::Hash)
         };
         let names = recursive_names_from_castle(reason);
         assert!(
@@ -2082,7 +2087,7 @@ mod tests {
             .unwrap();
         let impact = GraphImpact::from_recursive(vec![(
             castle,
-            ImpactTraceData::new(castle, RootImpactKind::CiSrcs),
+            impact_trace_data(castle, RootImpactKind::CiSrcs),
         )]);
         let names: Vec<String> =
             recursive_target_changes(&diff, &basic_changes(), &impact, Some(1), |_| true, true)
@@ -2114,7 +2119,7 @@ mod tests {
         let lib = diff.targets().find(|t| t.name.as_str() == "lib").unwrap();
         let impact = GraphImpact::from_recursive(vec![(
             lib,
-            ImpactTraceData::new(lib, RootImpactKind::CiSrcs),
+            impact_trace_data(lib, RootImpactKind::CiSrcs),
         )]);
         let names: Vec<String> =
             recursive_target_changes(&diff, &basic_changes(), &impact, Some(1), |_| true, true)
@@ -2138,7 +2143,7 @@ mod tests {
             .unwrap();
         let impact = GraphImpact::from_recursive(vec![(
             castle,
-            ImpactTraceData::new(castle, RootImpactKind::CiSrcs),
+            impact_trace_data(castle, RootImpactKind::CiSrcs),
         )]);
         let names: Vec<String> =
             recursive_target_changes(&diff, &basic_changes(), &impact, Some(1), |_| true, false)
