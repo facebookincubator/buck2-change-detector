@@ -31,4 +31,4 @@ td_util_buck = {path = "../td_util/src/buck"}
 targets = {path = "../targets"}
 
 [dev-dependencies]
-rstest = "0.26.1"
+rstest = "0.29.1"
