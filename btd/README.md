@@ -37,7 +37,7 @@ increasing levels (dependencies of something in a lower level).
 
 By default `btd` will run `buck2` itself to figure out cell-level configuration
 information. It will do so using either `buck2` on the `$PATH` or, if specified,
-the binary passed with `--buck2`. Alternatively, you can provide the cell-level
+the binary passed with `--buck`. Alternatively, you can provide the cell-level
 configuration with the flags:
 
 - `--cells ~/data/cells.json` is the output of `supertd audit cell` in the root
@@ -85,9 +85,11 @@ choices as to what should be done:
 
 ## Caching
 
-The output of BTD is deterministic. If you pass both `--base` and `--diff` then
-BTD won't ask the system for any information and the output will be entirely
-derived from the inputs you pass. If you omit `--diff`, then BTD will invoke
+The output of BTD is deterministic. If you pass `--base`, `--diff` and `--cells`
+(plus `--config` unless the Buck2 defaults are enough) then BTD won't ask the
+system for any information and the output will be entirely derived from the
+inputs you pass. Without `--cells`, BTD first runs `buck2` to read the cell
+configuration, as described above. If you omit `--diff`, then BTD will invoke
 `buck2` equivalently to the `supertd targets` command outlined above.
 
 The `buck2 targets` command can be cached between revisions if none of the
